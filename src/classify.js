@@ -17,6 +17,14 @@
  * `corrected`; the rest are shown but do not change the grade. See
  * buildCorrectionsAndSubstantive.
  *
+ * THE APARTMENT BUCKET FOLLOWS USPS'S DPV VERDICT, NOT FOOTNOTE H.
+ * `missing_secondary` means DPV "D": USPS lists units at the building and
+ * the address gave none. AccuZIP also sets footnote H on some DPV "S" rows
+ * (a unit WAS given, USPS doesn't have it) and on the odd fully confirmed
+ * "Y" row. Grading on H flagged about 1 "S" row in 9 and passed the rest,
+ * so the same USPS answer went two ways; an "S" row is now `corrected`
+ * (footnote S) every time, with its warning, and H is shown only on a "D".
+ *
  * No firebase, no network: `node --test` runs it with no credentials.
  */
 
@@ -85,8 +93,13 @@ function buildCorrectionsAndSubstantive(resp, input) {
   const display = [];
   const substantive = [];
 
+  // Footnote H ("missing apartment") is only true of a DPV "D" row. AccuZIP
+  // sets it on some rows that GAVE a unit too, where it would read
+  // "Missing apartment or suite number" beside "Invalid secondary number".
+  const unitMissing = str(resp.DPVA) === "D";
   for (const [flag, description] of Object.entries(CORRECTION_FLAGS)) {
     if (str(resp[flag]).length === 0) continue;
+    if (flag === "H" && !unitMissing) continue;
     display.push(description);
     if (!INFORMATIONAL_FLAGS.has(flag)) substantive.push(description);
   }
@@ -170,7 +183,9 @@ function deriveStatus(resp, substantiveCorrections) {
     hasFlag("C") || hasFlag("D") || hasFlag("F");
   if (undeliverable) return "undeliverable";
   if (str(resp.DPVV) === "Y") return "vacant";
-  if (dpva === "D" || hasFlag("H")) return "missing_secondary";
+  // USPS's own verdict, not footnote H (see the header): H rides on some
+  // "S" and "Y" rows, which grading on it flagged at random.
+  if (dpva === "D") return "missing_secondary";
   if (substantiveCorrections.length > 0) return "corrected";
   return "verified";
 }
@@ -181,10 +196,14 @@ function deriveStatus(resp, substantiveCorrections) {
  * The one-call face of the three functions above, for callers that want
  * the verdict and the reasons together.
  *
+ * `cmra` is DPV's mail-store flag (DPVC): a private mailbox at a UPS
+ * Store-type shop, which sorts by box number, so a box number USPS
+ * doesn't list ("Ste 202-147") still arrives.
+ *
  * @param {object} resp One Addr_Result entry.
  * @param {object} input The original request row (`zip`, `city`).
  * @return {{status: string, corrections: string[], warnings: string[],
- *   dpvCode: string, vacant: boolean}}
+ *   dpvCode: string, vacant: boolean, cmra: boolean}}
  */
 function classifyCassRow(resp, input) {
   const {display, substantive} =
@@ -195,6 +214,7 @@ function classifyCassRow(resp, input) {
     warnings: buildWarnings(resp),
     dpvCode: str(resp.DPVA),
     vacant: str(resp.DPVV) === "Y",
+    cmra: str(resp.DPVC) === "Y",
   };
 }
 

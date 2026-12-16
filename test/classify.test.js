@@ -87,8 +87,39 @@ test("vacant beats missing secondary, which beats corrected", () => {
       "vacant");
   assert.equal(deriveStatus({...CLEAN, DPVA: "D"}, ["x"]),
       "missing_secondary");
-  assert.equal(deriveStatus({...CLEAN, H: "H"}, []), "missing_secondary");
   assert.equal(deriveStatus(CLEAN, ["x"]), "corrected");
+});
+
+test("the apartment bucket follows DPV, never footnote H alone", () => {
+  // DPV D: USPS lists units here and none was given.
+  const d = classifyCassRow({...CLEAN, DPVA: "D", H: "H"}, INPUT);
+  assert.equal(d.status, "missing_secondary");
+  assert.ok(d.corrections.includes("Missing apartment or suite number"));
+  assert.deepEqual(d.warnings, ["Secondary address (apt/suite) is missing"]);
+
+  // DPV S with H: a unit WAS given and USPS doesn't list it. Same grade
+  // as an S row without H, and no "missing apartment" beside it.
+  const typed = {...CLEAN, dadl1: "100 Main St # 7", DPVA: "S", S: "S"};
+  const withH = classifyCassRow({...typed, H: "H"}, INPUT);
+  const withoutH = classifyCassRow(typed, INPUT);
+  assert.equal(withH.status, "corrected");
+  assert.equal(withoutH.status, "corrected");
+  assert.deepEqual(withH.corrections, withoutH.corrections);
+  assert.equal(
+      withH.corrections.includes("Missing apartment or suite number"), false);
+  assert.deepEqual(withH.warnings,
+      ["Secondary address could not be confirmed"]);
+
+  // DPV Y with H: USPS confirmed the unit; nothing to flag.
+  const y = classifyCassRow({...CLEAN, H: "H"}, INPUT);
+  assert.equal(y.status, "verified");
+  assert.deepEqual(y.corrections, ["Address standardized"]);
+});
+
+test("cmra says the address is a mailbox at a mail store", () => {
+  assert.equal(classifyCassRow({...CLEAN, DPVC: "Y"}, INPUT).cmra, true);
+  assert.equal(classifyCassRow({...CLEAN, DPVC: "N"}, INPUT).cmra, false);
+  assert.equal(classifyCassRow(CLEAN, INPUT).cmra, false);
 });
 
 test("warnings name the delivery problem in words", () => {
